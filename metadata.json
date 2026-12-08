@@ -1,0 +1,6 @@
+{
+  "name": "LOKI AI",
+  "description": "Personal multilingual SDR voice assistant for two-way voice coaching, cold call simulations, cold email drafting, interview prep, and lead follow-up tracking.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

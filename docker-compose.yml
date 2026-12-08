@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: loki_ai
+      POSTGRES_USER: loki
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_local_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - loki_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loki -d loki_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://loki:${POSTGRES_PASSWORD:-changeme_local_dev}@postgres:5432/loki_ai
+      DATABASE_SYNC_URL: postgresql+psycopg2://loki:${POSTGRES_PASSWORD:-changeme_local_dev}@postgres:5432/loki_ai
+    ports:
+      - "8000:8000"
+
+volumes:
+  loki_pgdata:

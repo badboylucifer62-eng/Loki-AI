@@ -1,0 +1,325 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isValidLang(lang) {
+      return lang is string && lang.size() <= 10 && lang in ['en', 'te', 'hi'];
+    }
+    function isValidOwner(data) {
+      return isValidId(data.ownerId) && data.ownerId == request.auth.uid;
+    }
+
+    // Entity validation blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'preferredLanguage', 'memoryEnabled', 'targetRole', 'productPitch', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && isValidLang(data.preferredLanguage)
+        && (!('memoryEnabled' in data) || data.memoryEnabled is bool)
+        && (!('targetRole' in data) || (data.targetRole is string && data.targetRole.size() <= 120))
+        && (!('productPitch' in data) || (data.productPitch is string && data.productPitch.size() <= 1200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll(['ownerId', 'mode', 'language', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'mode', 'language', 'title', 'summary', 'scenario', 'personality', 'difficulty', 'score', 'feedback', 'createdAt', 'updatedAt'])
+        && isValidOwner(data)
+        && data.mode is string && data.mode.size() <= 32 && data.mode in ['voice_coach', 'call_sim', 'interview_prep', 'sales_manager']
+        && isValidLang(data.language)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 1500))
+        && (!('scenario' in data) || (data.scenario is string && data.scenario.size() <= 240))
+        && (!('personality' in data) || (data.personality is string && data.personality.size() <= 80))
+        && (!('difficulty' in data) || (data.difficulty is string && data.difficulty.size() <= 40))
+        && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100))
+        && (!('feedback' in data) || (data.feedback is string && data.feedback.size() <= 6000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionMessage(data) {
+      return data.keys().hasAll(['ownerId', 'role', 'text', 'language', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'text', 'language', 'createdAt'])
+        && isValidOwner(data)
+        && data.role is string && data.role.size() <= 16 && data.role in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 6000
+        && isValidLang(data.language)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll(['ownerId', 'category', 'key', 'content', 'approved', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'key', 'content', 'approved', 'createdAt', 'updatedAt'])
+        && isValidOwner(data)
+        && data.category is string && data.category.size() <= 32 && data.category in ['preference', 'goal', 'script', 'progress', 'summary', 'task']
+        && data.key is string && data.key.size() >= 1 && data.key.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.approved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningProgress(data) {
+      return data.keys().hasAll(['ownerId', 'topicSlug', 'level', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'topicSlug', 'level', 'completed', 'quizScore', 'createdAt', 'updatedAt'])
+        && isValidOwner(data)
+        && data.topicSlug is string && data.topicSlug.size() >= 1 && data.topicSlug.size() <= 80
+        && data.level is string && data.level.size() <= 24 && data.level in ['beginner', 'intermediate', 'advanced']
+        && data.completed is bool
+        && (!('quizScore' in data) || (data.quizScore is number && data.quizScore >= 0 && data.quizScore <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'company', 'stage', 'language', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'company', 'role', 'email', 'phone', 'contact', 'industry', 'location', 'leadSource', 'requirements', 'stage', 'language', 'notes', 'nextFollowUpAt', 'createdAt', 'updatedAt'])
+        && isValidOwner(data)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 120
+        && (!('role' in data) || (data.role is string && data.role.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 60))
+        && (!('contact' in data) || (data.contact is string && data.contact.size() <= 200))
+        && (!('industry' in data) || (data.industry is string && data.industry.size() <= 100))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 120))
+        && (!('leadSource' in data) || (data.leadSource is string && data.leadSource.size() <= 80))
+        && (!('requirements' in data) || (data.requirements is string && data.requirements.size() <= 1500))
+        && data.stage is string && data.stage.size() <= 32 && data.stage in ['new', 'contacted', 'qualified', 'interested', 'meeting_scheduled', 'converted', 'lost', 'discovery', 'closed']
+        && isValidLang(data.language)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('nextFollowUpAt' in data) || (data.nextFollowUpAt is string && data.nextFollowUpAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFollowUp(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'dueDate', 'priority', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'leadId', 'leadName', 'title', 'dueDate', 'reminderTime', 'priority', 'completed', 'createdAt', 'updatedAt'])
+        && isValidOwner(data)
+        && (!('leadId' in data) || isValidId(data.leadId))
+        && (!('leadName' in data) || (data.leadName is string && data.leadName.size() <= 120))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 40
+        && (!('reminderTime' in data) || (data.reminderTime is string && data.reminderTime.size() <= 40))
+        && data.priority is string && data.priority.size() <= 16 && data.priority in ['high', 'medium', 'low']
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmailDraft(data) {
+      return data.keys().hasAll(['ownerId', 'subject', 'body', 'language', 'framework', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'leadId', 'channel', 'subject', 'body', 'language', 'framework', 'critique', 'createdAt', 'updatedAt'])
+        && isValidOwner(data)
+        && (!('leadId' in data) || isValidId(data.leadId))
+        && (!('channel' in data) || (data.channel is string && data.channel.size() <= 60))
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 6000
+        && isValidLang(data.language)
+        && data.framework is string && data.framework.size() >= 1 && data.framework.size() <= 60
+        && (!('critique' in data) || (data.critique is string && data.critique.size() <= 3000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'memoryEnabled', 'targetRole', 'productPitch', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(sessionId)
+        && isValidSession(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(sessionId)
+        && existing().ownerId == request.auth.uid
+        && isValidSession(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().mode == existing().mode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'summary', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'summary', 'score', 'personality', 'difficulty', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(sessionId) && existing().ownerId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && get(/databases/$(database)/documents/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && isValidId(sessionId)
+          && resource.data.ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && isValidSessionMessage(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/sessions/$(sessionId))
+          && get(/databases/$(database)/documents/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /memories/{memoryId} {
+      allow get: if isSignedIn() && isValidId(memoryId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(memoryId)
+        && isValidMemory(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(memoryId)
+        && existing().ownerId == request.auth.uid
+        && isValidMemory(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'key', 'content', 'approved', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(memoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /learningProgress/{progressId} {
+      allow get: if isSignedIn() && isValidId(progressId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(progressId)
+        && isValidLearningProgress(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(progressId)
+        && existing().ownerId == request.auth.uid
+        && isValidLearningProgress(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().topicSlug == existing().topicSlug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['level', 'completed', 'quizScore', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(progressId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /leads/{leadId} {
+      allow get: if isSignedIn() && isValidId(leadId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(leadId)
+        && existing().ownerId == request.auth.uid
+        && isValidLead(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'nextFollowUpAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'company', 'role', 'email', 'phone', 'contact', 'industry', 'location', 'leadSource', 'requirements', 'stage', 'language', 'notes', 'nextFollowUpAt', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(leadId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /followUps/{followUpId} {
+      allow get: if isSignedIn() && isValidId(followUpId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(followUpId)
+        && isValidFollowUp(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('leadId' in incoming()) || (
+          exists(/databases/$(database)/documents/leads/$(incoming().leadId))
+          && get(/databases/$(database)/documents/leads/$(incoming().leadId)).data.ownerId == request.auth.uid
+        ));
+      allow update: if isVerifiedUser()
+        && isValidId(followUpId)
+        && existing().ownerId == request.auth.uid
+        && isValidFollowUp(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'reminderTime', 'priority', 'completed', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(followUpId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /emailDrafts/{draftId} {
+      allow get: if isSignedIn() && isValidId(draftId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(draftId)
+        && isValidEmailDraft(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('leadId' in incoming()) || (
+          exists(/databases/$(database)/documents/leads/$(incoming().leadId))
+          && get(/databases/$(database)/documents/leads/$(incoming().leadId)).data.ownerId == request.auth.uid
+        ));
+      allow update: if isVerifiedUser()
+        && isValidId(draftId)
+        && existing().ownerId == request.auth.uid
+        && isValidEmailDraft(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['channel', 'subject', 'body', 'language', 'framework', 'critique', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(draftId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
